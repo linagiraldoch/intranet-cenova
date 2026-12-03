@@ -8593,7 +8593,7 @@
       return '<tr data-k="'+escapeHtml(l.key)+'"><td class="col-idx">'+(n+1)+'</td>'+
         '<td>'+escapeHtml(l.nombre)+(l.sinCosto ? '<span class="comp-sinc">sin costo</span>' : '')+(l.dentro ? '<span class="comp-dentro">dentro de: '+escapeHtml(l.dentro)+'</span>' : '')+'</td>'+
         '<td class="num">'+invCant(l.cant)+'</td>'+
-        '<td class="num">'+(l.costo == null ? (precAdmin() && !l.dentro ? '<input type="number" class="input-miles comp-costocot" data-idx="'+l.idx+'" data-cant="'+l.cant+'" min="0" step="1" placeholder="Costo total" value="'+(comp.costosCot && comp.costosCot[l.idx] != null ? comp.costosCot[l.idx] : '')+'" title="Costo con el que se cotizó (sin IVA). Se guarda en la cotización; no cambia el precio al cliente.">' : '—') : fmtMoney.format(l.costo))+'</td>'+
+        '<td class="num">'+(l.costo == null ? (precCostos() && !l.dentro ? '<input type="number" class="input-miles comp-costocot" data-idx="'+l.idx+'" data-cant="'+l.cant+'" min="0" step="1" placeholder="Costo total" value="'+(comp.costosCot && comp.costosCot[l.idx] != null ? comp.costosCot[l.idx] : '')+'" title="Costo con el que se cotizó (sin IVA). Se guarda en la cotización; no cambia el precio al cliente.">' : '—') : fmtMoney.format(l.costo))+'</td>'+
         '<td><select class="comp-como"><option value="">Sin validar</option>'+opts.map(function(k){ return '<option value="'+k+'"'+(v.como === k ? ' selected' : '')+'>'+COMPRA_COMO[k]+'</option>'; }).join('')+'</select></td>'+
         '<td>'+(v.como === 'comprado' ? '<input type="number" class="input-miles comp-costo" min="0" step="1" value="'+(v.costo != null ? v.costo : (l.costo || ''))+'" placeholder="Total pagado">' : '<span class="num">'+(real == null ? '—' : fmtMoney.format(real))+'</span>')+'</td></tr>';
     }).join('');
@@ -9793,7 +9793,7 @@
   var MESES_C = ['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
 
   var fin = {
-    admin: false, movs: new Map(), fijos: new Map(), ajustes: null, loaded: false,
+    admin: false, adm: false, movs: new Map(), fijos: new Map(), ajustes: null, loaded: false,
     tab: 'resumen', editingMovId: null, editingFijoId: null, movTipo: 'egreso', movFijo: null, cuentasEdit: null
   };
 
@@ -11599,8 +11599,11 @@
   /* ---------- Arranque: solo para administración ---------- */
   function finInit(db){
     if(!window.claude || !window.claude.use) return;
-    window.claude.use('user').then(function(u){ return u && u.isOwner ? u.isOwner() : false; }).then(function(esAdmin){
-      if(!esAdmin) return;
+    /* (2026-12-02) Administración = Lina, Ángel y Jorge (fin.adm). Finanzas, costos y márgenes = solo gerencia, Lina (fin.admin). */
+    window.claude.use('user').then(function(u){ return Promise.all([u && u.isOwner ? u.isOwner() : false, u && u.isGerencia ? u.isGerencia() : false]); }).then(function(r){
+      if(!r[0]) return;
+      fin.adm = true;
+      if(!r[1]){ try { renderPrecios(); renderClientes(); renderInventario(); renderCostos(); } catch(e){} return; }
       fin.admin = true; asegurarProyInternos(); migrarOrdenesAOnt();
       document.querySelectorAll('.fin-admin').forEach(function(el){ el.hidden = false; });
       renderPrecios(); precSembrar(); renderClientes();
@@ -12126,7 +12129,9 @@
   var PREC_BASES = {dia: 'por día de trabajo', persona_dia: 'por persona por día', global: 'una vez por proyecto'};
   var PREC_CAT_COT = {instalacion: 'Instalación', servicio: 'Instalación', material: 'Materiales', kit: 'Materiales', equipo: 'Equipos'};
 
-  function precAdmin(){ return !!fin.admin; }
+  function precAdmin(){ return !!fin.adm; }
+  /* Costos y márgenes: los cambia solo gerencia (Lina); el resto de administración los ve. */
+  function precCostos(){ return !!fin.admin; }
   function precNum(v){ return (v === null || v === undefined || v === '' || isNaN(Number(v))) ? null : Number(v); }
   /* Precio de venta a partir del costo y el margen sobre la venta */
   function precioMargenVenta(costo, m){
@@ -12185,7 +12190,7 @@
     ['kit-control-acceso', {tipo:'kit', orden:2, nombre:'Kit de instalación — control de acceso', unidad:'UND', margen:30, componentes:[], notas:'El equipo define qué lleva'}]
   ];
   function precSembrar(){
-    if(prec.sembrado || !precAdmin() || !state.db || !state.loaded.precios || state.precios.size) return;
+    if(prec.sembrado || !precCostos() || !state.db || !state.loaded.precios || state.precios.size) return;
     prec.sembrado = true;
     var hoy = todayIso();
     Promise.all(PREC_BASE.map(function(b){ return state.db.collection('precios').doc(b[0]).set(Object.assign({actualizado: hoy}, b[1])); }))
@@ -12213,7 +12218,7 @@
   }
   function renderPrecios(){
     var cont = document.getElementById('precContainer'); if(!cont) return;
-    var admin = precAdmin();
+    var admin = precCostos();
     document.getElementById('precNuevo').hidden = !admin;
     document.querySelectorAll('#precTabs .subtab-btn').forEach(function(b){ b.classList.toggle('active', b.dataset.prec === prec.tab); });
     var info = document.getElementById('precInfo');
@@ -12306,7 +12311,7 @@
   }
   function openPrecioModal(id, tipoNuevo){
     var p = id ? (state.precios.get(id) || {}) : {tipo: tipoNuevo, margen: precMetaMargen(), unidad: tipoNuevo === 'instalacion' ? 'GLB' : 'UND'};
-    var admin = precAdmin(), ro = !admin;
+    var admin = precCostos(), ro = !admin;
     prec.editId = id || null; prec.edit = JSON.parse(JSON.stringify(p)); prec.edit.componentes = prec.edit.componentes || [];
     var t = p.tipo;
     document.getElementById('precTitle').textContent = (id ? (admin ? 'Editar · ' : '') : 'Nuevo · ') + PREC_TIPOS[t].lbl;
@@ -12406,7 +12411,7 @@
   document.getElementById('precCancel').addEventListener('click', closePrecioModal);
   document.getElementById('precSave').addEventListener('click', function(){
     var db = requireDb(); if(!db || !prec.edit) return;
-    var t = prec.edit.tipo, admin = precAdmin(), v = function(id){ var el = document.getElementById(id); return el ? el.value : undefined; };
+    var t = prec.edit.tipo, admin = precCostos(), v = function(id){ var el = document.getElementById(id); return el ? el.value : undefined; };
     var hoy = todayIso();
     if(!admin){
       var upd = {editadoEn: hoy, editadoPor: state.userId || null};
@@ -12879,7 +12884,7 @@
 
   function renderInventario(){
     var cont = document.getElementById('invContainer'); if(!cont) return;
-    var admin = precAdmin();
+    var admin = precCostos();
     document.getElementById('invNuevoArt').hidden = !admin;
     document.querySelectorAll('#invTabs .subtab-btn').forEach(function(b){ b.classList.toggle('active', b.dataset.inv === inv.tab); });
     var arts = invArticulos(), movs = invMovs();
@@ -13049,7 +13054,7 @@
     setTimeout(function(){ var el = document.getElementById(inv.articuloId ? 'invCant' : 'invArt'); if(el) el.focus(); }, 50);
   }
   function invPintarExtra(){
-    var t = inv.tipo, p = state.precios.get(inv.articuloId) || {}, admin = precAdmin();
+    var t = inv.tipo, p = state.precios.get(inv.articuloId) || {}, admin = precCostos();
     document.getElementById('invAyuda').textContent = INV_TIPOS[t].ayuda;
     document.getElementById('invCantLbl').textContent = t === 'ajuste' ? 'Cantidad que hay de verdad' + (p.unidad ? ' ('+p.unidad+')' : '') : 'Cantidad' + (p.unidad ? ' ('+p.unidad+')' : '');
     var h = '';
@@ -13093,7 +13098,7 @@
   document.getElementById('invCancel').addEventListener('click', closeInvModal);
   document.getElementById('invSave').addEventListener('click', function(){
     var db = requireDb(); if(!db) return;
-    var p = state.precios.get(inv.articuloId), t = inv.tipo, admin = precAdmin();
+    var p = state.precios.get(inv.articuloId), t = inv.tipo, admin = precCostos();
     if(!p){ toast('Elige el artículo.'); return; }
     var cant = precNum(document.getElementById('invCant').value);
     if(cant == null || cant < 0 || (cant === 0 && t !== 'ajuste')){ toast('Escribe la cantidad.'); return; }
@@ -13245,7 +13250,7 @@
 
   function renderCostos(){
     var cont = document.getElementById('cosContainer'); if(!cont) return;
-    var admin = precAdmin();
+    var admin = precCostos();
     document.querySelectorAll('#cosTabs .subtab-btn').forEach(function(b){ b.classList.toggle('active', b.dataset.cos === cos.tab); });
     var q = (document.getElementById('cosSearch').value || '').trim().toLowerCase();
     var sel = document.getElementById('cosFiltro'), info = document.getElementById('cosInfo');

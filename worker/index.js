@@ -15,7 +15,8 @@ const COLECCIONES = ['cotizaciones', 'proyectos', 'eventos', 'cotizacionesProvee
 // Finanzas: solo administración puede leerlas o escribirlas. Al resto del equipo ni siquiera se le envían.
 const COLECCIONES_ADMIN = ['finMovimientos', 'finGastosFijos', 'finAjustes', 'finConciliaciones'];
 const soloAdmin = (col) => COLECCIONES_ADMIN.indexOf(col) !== -1;
-// Administradores de la intranet (2026-12-02): los tres socios.
+// Administradores de la intranet (2026-12-02): los tres socios. Finanzas, costos y márgenes siguen siendo solo de
+// gerencia (Lina, la única con admin = 1 en la base): s.gerencia. Ángel y Jorge ven los costos y márgenes pero no los cambian.
 const ADMINISTRADORES = ['lmgiraldo', 'amberrocal', 'jlcantillo'];
 // Lo que el cliente aprobó: no cambia mientras la cotización tenga una orden interna (ONT) activa.
 const COT_FIJOS = ['items', 'personal', 'costosAdicionales', 'costingMode', 'ivaPct', 'aiuAdministracionPct', 'aiuImprevistosPct', 'aiuUtilidadPct', 'ivaBase',
@@ -24,7 +25,7 @@ const COT_FIJOS = ['items', 'personal', 'costosAdicionales', 'costingMode', 'iva
    Los ligados a movimientos de Finanzas son privados: solo administración los ve o los cambia. */
 /* Documentos de la empresa (RUT, certificación bancaria, cámara de comercio…): los sube solo administración
    y cada uno dice si lo ve todo el equipo ('todos') o solo administración ('admin'). */
-const docVisible = (s, col, data) => s.admin || (!soloAdmin(col) && !(col === 'soportes' && data && data.privado) && !(col === 'docsEmpresa' && (!data || data.visibilidad !== 'todos')));
+const docVisible = (s, col, data) => s.gerencia || (!soloAdmin(col) && !(col === 'soportes' && data && data.privado) && !(col === 'docsEmpresa' && !s.admin && (!data || data.visibilidad !== 'todos')));
 // Precios: todos los ven; costos, márgenes y precios solo los cambia administración.
 // El equipo solo puede actualizar el stock y el contenido de los kits.
 const PRECIOS_CAMPOS_EQUIPO = ['stock', 'stockNota', 'stockMin', 'ubicacion', 'familia', 'seccion', 'componentes', 'editadoPor', 'editadoEn'];
@@ -183,6 +184,7 @@ async function sesionDe(req, env, { exigirPestana = true, contarActividad = fals
   if (!s || !s.activo) return null;
   // (2026-12-02) Lina, Ángel y Jorge son administradores de la intranet. Esto da permisos dentro de la página
   // (Finanzas, costos, clientes…), no acceso al código: el código solo lo cambia Lina en GitHub.
+  s.gerencia = !!s.admin;
   if (ADMINISTRADORES.indexOf(s.usuario_id) !== -1) s.admin = 1;
   const ahora = Date.now();
   if (ahora > s.expira || ahora - s.actividad > inactividadMs(env)) {
@@ -282,7 +284,7 @@ async function sync(req, env, s) {
     docs: docs.results.map((d) => ({ col: d.col, id: d.id, act: d.actualizado, data: JSON.parse(d.data) }))
       .filter((d) => docVisible(s, d.col, d.data))
       .map((d) => { if (d.col === 'soportes' || d.col === 'docsEmpresa') delete d.data.datos; return d; }),
-    borrados: borr.results.filter((b) => s.admin || !soloAdmin(b.col)).map((b) => ({ col: b.col, id: b.id }))
+    borrados: borr.results.filter((b) => s.gerencia || !soloAdmin(b.col)).map((b) => ({ col: b.col, id: b.id }))
       // Un documento de la empresa que se pasó a "solo administración" se le quita al equipo
       .concat(s.admin ? [] : docs.results.filter((d) => d.col === 'docsEmpresa' && !docVisible(s, d.col, JSON.parse(d.data))).map((d) => ({ col: d.col, id: d.id })))
   });
@@ -290,19 +292,19 @@ async function sync(req, env, s) {
 function idValido(id) { return typeof id === 'string' && /^[A-Za-z0-9_\-.:@+~]{1,200}$/.test(id); }
 async function escribir(req, env, s, col, id, metodo) {
   if (COLECCIONES.indexOf(col) === -1) return err(404, 'coleccion', 'Colección no permitida.');
-  if (soloAdmin(col) && !s.admin) return err(403, 'regla', 'Las finanzas son solo para administración.');
+  if (soloAdmin(col) && !s.gerencia) return err(403, 'regla', 'Las finanzas son solo para gerencia.');
   if (id && !idValido(id)) return err(400, 'id', 'Identificador inválido.');
   const actual = id ? await env.DB.prepare('SELECT data FROM docs WHERE col = ? AND id = ?').bind(col, id).first() : null;
   const previo = actual ? JSON.parse(actual.data) : null;
   if (col === 'docsEmpresa' && !s.admin) return err(403, 'regla', 'Los documentos de la empresa solo los sube o cambia administración.');
   // Ajustes de la intranet (2026-11-06): rentabilidad estándar de las cotizaciones. Todo el equipo los lee; solo administración los cambia.
-  if (col === 'ajustes' && !s.admin) return err(403, 'regla', 'Los ajustes solo los cambia administración.');
-  if (col === 'soportes' && !s.admin && previo && previo.privado) return err(403, 'regla', 'Este soporte es de Finanzas: solo administración lo cambia.');
+  if (col === 'ajustes' && !s.gerencia) return err(403, 'regla', 'Los márgenes estándar solo los cambia gerencia.');
+  if (col === 'soportes' && !s.gerencia && previo && previo.privado) return err(403, 'regla', 'Este soporte es de Finanzas: solo gerencia lo cambia.');
   if (col === 'soportes' && metodo === 'DELETE' && !s.admin && previo && previo.subidoPorId !== s.usuario_id) return err(403, 'regla', 'Solo quien subió el soporte (o administración) lo puede quitar.');
   const ahora = Date.now();
 
-  if (col === 'precios' && !s.admin) {
-    if (metodo === 'DELETE' || !previo) return err(403, 'regla', 'Solo administración crea o borra ítems de Precios.');
+  if (col === 'precios' && !s.gerencia) {
+    if (metodo === 'DELETE' || !previo) return err(403, 'regla', 'Solo gerencia crea o borra ítems de Precios.');
   }
   if (col === 'clientes' && !s.admin && metodo === 'DELETE') {
     return err(403, 'regla', 'Solo administración (Lina) borra clientes.');
@@ -328,16 +330,16 @@ async function escribir(req, env, s, col, id, metodo) {
   let body; try { body = await req.json(); } catch (e) { return err(400, 'formato', 'Solicitud inválida.'); }
   let data = body && body.data;
   if (!data || typeof data !== 'object' || Array.isArray(data)) return err(400, 'formato', 'Datos inválidos.');
-  if (col === 'soportes' && !s.admin && data.privado) return err(403, 'regla', 'Los soportes de Finanzas solo los sube administración.');
+  if (col === 'soportes' && !s.gerencia && data.privado) return err(403, 'regla', 'Los soportes de Finanzas solo los sube gerencia.');
   if (metodo === 'PATCH') {
     if (!previo) return err(404, 'no_existe', 'El registro no existe.');
     data = Object.assign({}, previo, data);
   }
-  if (col === 'precios' && !s.admin) {
+  if (col === 'precios' && !s.gerencia) {
     const llaves = new Set(Object.keys(previo).concat(Object.keys(data)));
     for (const k of llaves) {
       if (PRECIOS_CAMPOS_EQUIPO.indexOf(k) !== -1) continue;
-      if (JSON.stringify(previo[k]) !== JSON.stringify(data[k])) return err(403, 'regla', 'Los costos, márgenes y precios solo los cambia administración. Tú puedes actualizar el stock y el contenido de los kits.');
+      if (JSON.stringify(previo[k]) !== JSON.stringify(data[k])) return err(403, 'regla', 'Los costos, márgenes y precios solo los cambia gerencia. Tú puedes actualizar el stock y el contenido de los kits.');
     }
   }
   // Cualquiera crea clientes; el nombre y el NIT, una vez escritos, solo los corrige administración (si estaban vacíos, cualquiera los completa).
@@ -372,7 +374,7 @@ async function escribir(req, env, s, col, id, metodo) {
       // (2026-11-06) El costo de cada renglón es interno (el cliente no lo ve): administración lo puede cargar después
       // sin anular la orden, siempre que no cambie nada de lo que el cliente aprobó.
       const sinCosto = (items) => (Array.isArray(items) ? items : []).map((it) => { const x = Object.assign({}, it); delete x.costoUnit; delete x.costoCargadoDespues; return x; });
-      const fijo = (obj, k) => (k === 'items' && s.admin ? sinCosto(obj[k]) : obj[k]);
+      const fijo = (obj, k) => (k === 'items' && s.gerencia ? sinCosto(obj[k]) : obj[k]);
       const cambio = COT_FIJOS.some((k) => n(fijo(previo, k)) !== n(fijo(data, k))) || (data.estado !== 'aprobada' && data.estado !== previo.estado);
       if (cambio) return err(403, 'regla', (previo.numero || 'La cotización') + ' está aprobada en la orden ' + (o.numero || '') + ': para cambiarla, anula la orden.');
     }
@@ -403,7 +405,7 @@ async function escribir(req, env, s, col, id, metodo) {
 }
 
 async function importar(req, env, s) {
-  if (!s.admin) return err(403, 'regla', 'Solo administración puede importar respaldos.');
+  if (!s.gerencia) return err(403, 'regla', 'Solo gerencia puede importar respaldos.');
   let body; try { body = await req.json(); } catch (e) { return err(400, 'formato', 'El archivo no es un respaldo válido.'); }
   const ahora = Date.now(); const stmts = [];
   for (const col of COLECCIONES) {
@@ -561,7 +563,7 @@ export default {
         const activo = req.headers.get('x-actividad') === '1';
         const s = await sesionDe(req, env, { contarActividad: activo });
         if (!s) return err(401, 'sesion', 'Tu sesión venció. Ingresa de nuevo.');
-        if (p === '/api/me') return json({ id: s.usuario_id, nombre: s.nombre, email: s.email, admin: !!s.admin, tema: s.tema, debeCambiar: !!s.debe_cambiar, inactividadMin: Number(env.INACTIVIDAD_MIN) || 15 });
+        if (p === '/api/me') return json({ id: s.usuario_id, nombre: s.nombre, email: s.email, admin: !!s.admin, gerencia: !!s.gerencia, tema: s.tema, debeCambiar: !!s.debe_cambiar, inactividadMin: Number(env.INACTIVIDAD_MIN) || 15 });
         if (s.debe_cambiar) return err(403, 'cambio_clave', 'Debes cambiar tu contraseña antes de continuar.');
         if (p === '/api/tema' && req.method === 'POST') {
           const { tema } = await req.json().catch(() => ({}));

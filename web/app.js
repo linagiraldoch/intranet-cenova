@@ -147,6 +147,8 @@
   var userCap = {
     id: function(){ return Promise.resolve(yo && yo.id); },
     isOwner: function(){ return Promise.resolve(!!(yo && yo.admin)); },
+    /* (2026-12-02) Gerencia = Lina: Finanzas, costos y márgenes. Ángel y Jorge son administradores sin esto. */
+    isGerencia: function(){ return Promise.resolve(!!(yo && yo.gerencia)); },
     canEdit: function(){ return Promise.resolve(true); },
     me: function(){ return Promise.resolve({id: yo && yo.id, name: yo && yo.nombre, email: yo && yo.email}); }
   };
@@ -187,12 +189,12 @@
     var ini = yo.nombre.split(' ').map(function(x){ return x[0]; }).join('').slice(0,2).toUpperCase();
     slot.innerHTML = '<div class="ses-row"><div class="avatar" style="background:var(--accent)">'+ini+'</div><div><strong></strong><span></span></div></div>'+
       '<div class="ses-actions"><button type="button" class="btn sm" id="sesClave">Cambiar contraseña</button><button type="button" class="btn sm" id="sesSalir">Cerrar sesión</button></div>'+
-      (yo.admin ? '<button type="button" class="btn sm ghost" id="sesImportar" style="width:100%; justify-content:center;">Importar respaldo de datos</button><input type="file" id="sesImportarFile" accept=".json" hidden>' : '');
+      (yo.gerencia ? '<button type="button" class="btn sm ghost" id="sesImportar" style="width:100%; justify-content:center;">Importar respaldo de datos</button><input type="file" id="sesImportarFile" accept=".json" hidden>' : '');
     slot.querySelector('.ses-row strong').textContent = yo.nombre;
     slot.querySelector('.ses-row span').textContent = '@' + yo.id;
     document.getElementById('sesClave').addEventListener('click', function(){ location.href = '/login?cambiar=1'; });
     document.getElementById('sesSalir').addEventListener('click', function(){ salir('salida'); });
-    if(yo.admin){
+    if(yo.gerencia){
       var f = document.getElementById('sesImportarFile');
       document.getElementById('sesImportar').addEventListener('click', function(){ f.click(); });
       f.addEventListener('change', function(){
