@@ -2192,7 +2192,7 @@
         <div class="trow"><span>Subtotal</span><span class="num" id="cotSubtotalOut">$0</span></div>
         <div class="trow"><span>IVA <input type="number" id="cotIva" class="iva-input num" value="19" min="0" max="100">%</span><span class="num" id="cotIvaOut">$0</span></div>
         <div class="trow grand"><span>Total</span><span class="num" id="cotTotalOut">$0</span></div>
-        <div class="trow"><span class="muted">Cotización anterior sin AIU.</span><button type="button" class="btn sm" id="cotPasarAiu">Usar AIU</button></div>
+        <div class="trow"><span class="muted">Sin AIU: solo Subtotal + IVA.</span><button type="button" class="btn sm" id="cotPasarAiu">Usar AIU</button></div>
       </div>
 
       <div class="totals-box" id="totalsAiu" style="display:none;">
@@ -2204,6 +2204,7 @@
         <div class="trow"><span>IVA <input type="number" id="cotIvaAiu" class="iva-input num" value="19" min="0" max="100">%<select id="cotIvaBase" style="width:auto; padding:4px 6px; font-size:11px; margin-left:4px;"><option value="utilidad">sobre Utilidad</option><option value="subtotal">sobre Subtotal</option></select></span><span class="num" id="aiuIvaOut">$0</span></div>
         <div class="trow grand"><span>Total</span><span class="num" id="aiuTotalOut">$0</span></div>
         <label class="aiu-check"><input type="checkbox" id="cotAiuDesglose"> Mostrar AIU desglosado en la cotización</label>
+        <div class="trow"><span class="muted">¿Venta sencilla (p. ej. una cámara)?</span><button type="button" class="btn sm" id="cotQuitarAiu">Quitar AIU</button></div>
       </div>
 
       <div class="fieldset-label">Condiciones</div>
@@ -5544,6 +5545,12 @@
   document.getElementById('cotPasarAiu').addEventListener('click', function(){
     var sel = document.getElementById('cotCostingMode'); sel.value = 'aiu';
     document.getElementById('cotIvaAiu').value = document.getElementById('cotIva').value;
+    sel.dispatchEvent(new Event('change'));
+  });
+  /* (2026-12-02) Quitar AIU: cualquier usuario deja la cotización en Subtotal + IVA (ventas sueltas, p. ej. una cámara). */
+  document.getElementById('cotQuitarAiu').addEventListener('click', function(){
+    var sel = document.getElementById('cotCostingMode'); sel.value = 'simple';
+    document.getElementById('cotIva').value = document.getElementById('cotIvaAiu').value;
     sel.dispatchEvent(new Event('change'));
   });
   ['cotIva','cotCostingMode','cotAdminPct','cotImprevPct','cotUtilPct','cotIvaAiu','cotIvaBase'].forEach(function(id){

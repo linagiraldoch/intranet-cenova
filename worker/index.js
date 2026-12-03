@@ -15,6 +15,8 @@ const COLECCIONES = ['cotizaciones', 'proyectos', 'eventos', 'cotizacionesProvee
 // Finanzas: solo administración puede leerlas o escribirlas. Al resto del equipo ni siquiera se le envían.
 const COLECCIONES_ADMIN = ['finMovimientos', 'finGastosFijos', 'finAjustes', 'finConciliaciones'];
 const soloAdmin = (col) => COLECCIONES_ADMIN.indexOf(col) !== -1;
+// Administradores de la intranet (2026-12-02): los tres socios.
+const ADMINISTRADORES = ['lmgiraldo', 'amberrocal', 'jlcantillo'];
 // Lo que el cliente aprobó: no cambia mientras la cotización tenga una orden interna (ONT) activa.
 const COT_FIJOS = ['items', 'personal', 'costosAdicionales', 'costingMode', 'ivaPct', 'aiuAdministracionPct', 'aiuImprevistosPct', 'aiuUtilidadPct', 'ivaBase',
   'condiciones', 'cliente', 'clienteNit', 'descripcion', 'valor', 'version', 'fecha', 'margenCat', 'margenPct', 'margenSobreVenta', 'proyectoId', 'vigenciaDias'];
@@ -179,6 +181,9 @@ async function sesionDe(req, env, { exigirPestana = true, contarActividad = fals
   const th = await sha256(token);
   const s = await env.DB.prepare('SELECT s.*, u.nombre, u.email, u.admin, u.tema, u.debe_cambiar, u.activo FROM sesiones s JOIN usuarios u ON u.id = s.usuario_id WHERE s.token_hash = ?').bind(th).first();
   if (!s || !s.activo) return null;
+  // (2026-12-02) Lina, Ángel y Jorge son administradores de la intranet. Esto da permisos dentro de la página
+  // (Finanzas, costos, clientes…), no acceso al código: el código solo lo cambia Lina en GitHub.
+  if (ADMINISTRADORES.indexOf(s.usuario_id) !== -1) s.admin = 1;
   const ahora = Date.now();
   if (ahora > s.expira || ahora - s.actividad > inactividadMs(env)) {
     await env.DB.prepare('DELETE FROM sesiones WHERE token_hash = ?').bind(th).run();
