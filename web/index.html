@@ -2106,7 +2106,7 @@
       <div class="fieldset-label">Datos generales</div>
       <div class="field-row">
         <div class="field"><label>Proyecto</label><select id="cotProyecto"><option value="">Elige un proyecto…</option></select><button type="button" class="btn sm" id="cotNewProyBtn" style="align-self:flex-start; margin-top:2px;">+ Crear proyecto nuevo</button></div>
-        <div class="field"><label>Responsable</label><input type="text" id="cotResponsable" list="equipoList"></div>
+        <div class="field"><label>Responsable</label><select id="cotResponsable"><option value="">Selecciona…</option><option value="Lina Giraldo">Lina Giraldo</option><option value="Ángel Berrocal">Ángel Berrocal</option><option value="Jorge Cantillo">Jorge Cantillo</option></select></div>
       </div>
       <div class="field-row">
         <div class="field"><label>Descripción del proyecto</label><textarea id="cotDescripcion" rows="2" placeholder="Qué incluye la cotización"></textarea></div>
@@ -2531,7 +2531,7 @@
       <div class="field"><label>Cliente</label><input type="text" id="proyCliente" list="clientesList" placeholder="Nombre del cliente"><div class="alerta-cli" id="proyClienteAlerta" hidden></div></div>
       <div class="field"><label>Nombre del proyecto</label><input type="text" id="proyNombre" placeholder="Ej. Sistema de reconocimiento facial"></div>
       <div class="field-row">
-        <div class="field"><label>Responsable</label><input type="text" id="proyResponsable" list="equipoList"></div>
+        <div class="field"><label>Responsable</label><select id="proyResponsable"><option value="">Selecciona…</option><option value="Lina Giraldo">Lina Giraldo</option><option value="Ángel Berrocal">Ángel Berrocal</option><option value="Jorge Cantillo">Jorge Cantillo</option></select></div>
         <div class="field"><label>Estado</label>
           <select id="proyEstado">
             <option value="pendiente">Pendiente</option>
@@ -3190,7 +3190,22 @@
     "Jorge Cantillo": {nombre:"Jorge Luis Cantillo Martínez", cargo:"Coordinador Comercial y Administrativo", tel:"+57 3006977756", email:"jcantillo@cenovasas.com", cc:"1.143.395.631"}
   };
   /* Contacto del emisor: el responsable del documento; si no tiene, la gerencia (Lina). */
-  function emisorDe(resp){ var e = EMISOR_INFO[resp]; return e ? {nombre:resp, cargo:e.cargo, tel:e.tel, email:e.email} : {nombre:'Lina Giraldo', cargo:EMISOR_INFO['Lina Giraldo'].cargo, tel:EMISOR_INFO['Lina Giraldo'].tel, email:EMISOR_INFO['Lina Giraldo'].email}; }
+  /* Responsables (2026-12-10): se eligen de una lista, no se escriben. respNorm unifica «Angel», «ángel» o «Angel Berrocal» en «Ángel Berrocal». */
+  var EQUIPO_RESP = ['Lina Giraldo','Ángel Berrocal','Jorge Cantillo'];
+  function respSinTildes(t){ return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim(); }
+  function respNorm(v){
+    var k = respSinTildes(v); if(!k) return '';
+    for(var i=0;i<EQUIPO_RESP.length;i++){ var full = respSinTildes(EQUIPO_RESP[i]), first = full.split(' ')[0]; if(k===full || k===first || k.indexOf(first+' ')===0) return EQUIPO_RESP[i]; }
+    return String(v).trim();
+  }
+  /* Pone el responsable en su desplegable; si trae un nombre ajeno al equipo, lo agrega como opción para no perderlo al guardar. */
+  function respSet(id, v){
+    var sel = document.getElementById(id); v = respNorm(v);
+    Array.prototype.slice.call(sel.options).forEach(function(o){ if(o.getAttribute('data-ajeno')) sel.removeChild(o); });
+    if(v && EQUIPO_RESP.indexOf(v) === -1){ var o = document.createElement('option'); o.value = v; o.textContent = v; o.setAttribute('data-ajeno','1'); sel.appendChild(o); }
+    sel.value = v;
+  }
+  function emisorDe(resp){ resp = respNorm(resp); var e = EMISOR_INFO[resp]; return e ? {nombre:resp, cargo:e.cargo, tel:e.tel, email:e.email} : {nombre:'Lina Giraldo', cargo:EMISOR_INFO['Lina Giraldo'].cargo, tel:EMISOR_INFO['Lina Giraldo'].tel, email:EMISOR_INFO['Lina Giraldo'].email}; }
   /* Filas "Representante legal" + "Contacto" del bloque Datos del emisor */
   function emisorFilasHtml(em){
     var h = '<div class="pv-field"><span>Rep. legal:</span>Lina Giraldo</div>';
@@ -3610,8 +3625,8 @@
   cpMontar('cotCliente', 'cliente'); cpMontar('proyCliente', 'cliente'); cpMontar('evtCliente', 'cliente'); cpMontar('cotClienteContacto', 'contacto');
   function respOptionsRefresh(){
     var set = new Set(['Lina Giraldo','Ángel Berrocal','Jorge Cantillo']);
-    state.cotizaciones.forEach(function(c){ if(c.responsable) set.add(c.responsable); });
-    state.proyectos.forEach(function(p){ if(p.responsable) set.add(p.responsable); });
+    state.cotizaciones.forEach(function(c){ if(c.responsable) set.add(respNorm(c.responsable)); });
+    state.proyectos.forEach(function(p){ if(p.responsable) set.add(respNorm(p.responsable)); });
     var arr = Array.from(set).sort();
     ['cotRespFilter','proyRespFilter'].forEach(function(id){
       var sel = document.getElementById(id); var current = sel.value;
@@ -4076,7 +4091,7 @@
 
     var base = Array.from(state.cotizaciones.entries()).filter(function(e){
       var c = e[1];
-      if(respF && c.responsable !== respF) return false;
+      if(respF && respNorm(c.responsable) !== respF) return false;
       if(q && !(passFilter(c.cliente,q) || passFilter(c.descripcion,q) || passFilter(c.numero,q))) return false;
       return true;
     }).sort(function(a,b){ return String(b[1].numero||'').localeCompare(String(a[1].numero||'')); });
@@ -4674,7 +4689,7 @@
     var rows = Array.from(state.proyectos.entries()).filter(function(e){
       var p = e[1];
       if(estadoF && p.estado !== estadoF) return false;
-      if(respF && p.responsable !== respF) return false;
+      if(respF && respNorm(p.responsable) !== respF) return false;
       if(q && !(passFilter(p.cliente,q) || passFilter(p.nombre,q))) return false;
       return true;
     });
@@ -5803,7 +5818,7 @@
     var clienteActual = document.getElementById('cotCliente').value;
     if(clienteActual) autofillClienteEnCot(clienteActual, true);
     document.getElementById('cotDescripcion').value = c.descripcion || '';
-    document.getElementById('cotResponsable').value = c.responsable || '';
+    respSet('cotResponsable', c.responsable);
     document.getElementById('cotEstado').value = COT_ESTADOS[c.estado] ? c.estado : 'pendiente_armar';
     cotEstadoHintRefresh();
     document.getElementById('cotFecha').value = c.fecha || '';
@@ -5998,7 +6013,7 @@
     document.getElementById('proyModalTitle').textContent = id ? 'Editar proyecto' : 'Nuevo proyecto';
     document.getElementById('proyCliente').value = p.cliente || '';
     document.getElementById('proyNombre').value = p.nombre || '';
-    document.getElementById('proyResponsable').value = p.responsable || '';
+    respSet('proyResponsable', p.responsable);
     var estAuto = id ? proyEstadoAuto(id) : null;
     document.getElementById('proyEstado').value = (p.estado === 'propuesta_enviada' ? 'cotizado' : p.estado) || 'pendiente';
     document.getElementById('proyEstado').disabled = !!(estAuto && estAuto !== 'finalizado');
@@ -9238,7 +9253,7 @@
     var desc = document.getElementById('cotDescripcion').value.trim();
     if(desc) document.getElementById('proyNombre').value = desc;
     var resp = document.getElementById('cotResponsable').value.trim();
-    if(resp) document.getElementById('proyResponsable').value = resp;
+    if(resp) respSet('proyResponsable', resp);
   });
 
   /* =====================================================================

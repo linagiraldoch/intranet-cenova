@@ -18,6 +18,42 @@ const soloAdmin = (col) => COLECCIONES_ADMIN.indexOf(col) !== -1;
 // Administradores de la intranet (2026-12-02): los tres socios. Finanzas, costos y márgenes siguen siendo solo de
 // gerencia (Lina, la única con admin = 1 en la base): s.gerencia. Ángel y Jorge ven los costos y márgenes pero no los cambian.
 const ADMINISTRADORES = ['lmgiraldo', 'amberrocal', 'jlcantillo'];
+// Responsables (2026-12-10): el nombre sale de una lista fija. Si llega «Angel», «ángel» o «Angel Berrocal», se guarda
+// como «Ángel Berrocal», para que una misma persona no aparezca escrita de dos maneras. Un nombre ajeno al equipo no se toca.
+const EQUIPO_RESPONSABLES = ['Lina Giraldo', 'Ángel Berrocal', 'Jorge Cantillo'];
+const sinTildes = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+function nombreEquipo(v) {
+  const k = sinTildes(v);
+  if (!k) return '';
+  for (const n of EQUIPO_RESPONSABLES) {
+    const completo = sinTildes(n);
+    const primero = completo.split(' ')[0];
+    if (k === completo || k === primero || k.indexOf(primero + ' ') === 0) return n;
+  }
+  return String(v).trim();
+}
+const COLS_RESPONSABLE = ['cotizaciones', 'proyectos', 'ordenesCompra'];
+// Limpieza de los datos que ya estaban guardados con el nombre escrito de otra forma (una vez por arranque; no cambia nada si ya están bien).
+let responsablesRevisados = false;
+async function unificarResponsables(env) {
+  if (responsablesRevisados) return;
+  responsablesRevisados = true;
+  try {
+    const marcas = COLS_RESPONSABLE.map(() => '?').join(',');
+    const filas = (await env.DB.prepare(`SELECT col, id, data FROM docs WHERE col IN (${marcas}) AND json_extract(data, '$.responsable') IS NOT NULL`).bind(...COLS_RESPONSABLE).all()).results;
+    const ahora = Date.now();
+    const cambios = [];
+    for (const f of filas) {
+      const d = JSON.parse(f.data);
+      const bien = nombreEquipo(d.responsable);
+      if (bien === d.responsable) continue;
+      d.responsable = bien;
+      cambios.push(env.DB.prepare('UPDATE docs SET data = ?, actualizado = ? WHERE col = ? AND id = ?').bind(JSON.stringify(d), ahora, f.col, f.id));
+      cambios.push(env.DB.prepare('INSERT INTO auditoria (ts, usuario, accion, col, doc_id, detalle, ip) VALUES (?,?,?,?,?,?,?)').bind(ahora, 'sistema', 'unificar_responsable', f.col, f.id, String(bien), ''));
+    }
+    for (let i = 0; i < cambios.length; i += 50) await env.DB.batch(cambios.slice(i, i + 50));
+  } catch (e) { responsablesRevisados = false; }
+}
 // Lo que el cliente aprobó: no cambia mientras la cotización tenga una orden interna (ONT) activa.
 const COT_FIJOS = ['items', 'personal', 'costosAdicionales', 'costingMode', 'ivaPct', 'aiuAdministracionPct', 'aiuImprevistosPct', 'aiuUtilidadPct', 'ivaBase',
   'condiciones', 'cliente', 'clienteNit', 'descripcion', 'valor', 'version', 'fecha', 'margenCat', 'margenPct', 'margenSobreVenta', 'proyectoId', 'vigenciaDias'];
@@ -274,6 +310,7 @@ async function cambiarClave(req, env) {
 
 /* ======================= datos ======================= */
 async function sync(req, env, s) {
+  await unificarResponsables(env);
   const url = new URL(req.url);
   const desde = Math.max(0, (Number(url.searchParams.get('desde')) || 0) - 3000);
   const ahora = Date.now();
@@ -335,6 +372,7 @@ async function escribir(req, env, s, col, id, metodo) {
     if (!previo) return err(404, 'no_existe', 'El registro no existe.');
     data = Object.assign({}, previo, data);
   }
+  if (COLS_RESPONSABLE.indexOf(col) !== -1 && typeof data.responsable === 'string') data.responsable = nombreEquipo(data.responsable);
   if (col === 'precios' && !s.gerencia) {
     const llaves = new Set(Object.keys(previo).concat(Object.keys(data)));
     for (const k of llaves) {
@@ -385,7 +423,7 @@ async function escribir(req, env, s, col, id, metodo) {
       return err(403, 'regla', 'La orden ' + (previo.numero || '') + ' conserva la cotización y el valor que aprobó el cliente.');
     }
     // Responsable fijo (2026-11-06): quien la aprobó responde por la orden hasta el final. Solo administración lo corrige.
-    if (!s.admin && previo.responsable && String(data.responsable || '') !== String(previo.responsable)) {
+    if (!s.admin && previo.responsable && String(data.responsable || '') !== nombreEquipo(previo.responsable)) {
       return err(403, 'regla', 'El responsable de la orden ' + (previo.numero || '') + ' no se cambia: responde por ella hasta el final.');
     }
   }
